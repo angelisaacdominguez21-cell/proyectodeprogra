@@ -15,13 +15,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['agregar'])) {
         $id = (int)$_POST['agregar'];
 
-        $resJuego = mysqli_query($conexion, "SELECT nombre, stock FROM juegos WHERE id = $id");
+        $stmtJuego = consulta($conexion, "SELECT nombre, stock FROM juegos WHERE id = ?", "i", [$id]);
+        $resJuego = $stmtJuego ? mysqli_stmt_get_result($stmtJuego) : false;
         $juego = $resJuego ? mysqli_fetch_assoc($resJuego) : null;
 
         if (!$juego) {
             $_SESSION['flash'] = "Ese juego ya no existe.";
         } else {
-            $resCarrito = mysqli_query($conexion, "SELECT id, cantidad FROM carrito WHERE id_juego = $id LIMIT 1");
+            $stmtCarrito = consulta($conexion, "SELECT id, cantidad FROM carrito WHERE id_juego = ? LIMIT 1", "i", [$id]);
+            $resCarrito = $stmtCarrito ? mysqli_stmt_get_result($stmtCarrito) : false;
             $fila = $resCarrito ? mysqli_fetch_assoc($resCarrito) : null;
             $cantidad = $fila ? (int)$fila['cantidad'] : 0;
 
@@ -29,10 +31,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['flash'] = "No hay más unidades de " . $juego['nombre'] . ".";
             } elseif ($fila) {
                 $nueva = $cantidad + 1;
-                mysqli_query($conexion, "UPDATE carrito SET cantidad = $nueva WHERE id = " . (int)$fila['id']);
+                consulta($conexion, "UPDATE carrito SET cantidad = ? WHERE id = ?", "ii", [$nueva, (int)$fila['id']]);
                 $_SESSION['flash'] = $juego['nombre'] . " añadido al carrito.";
             } else {
-                mysqli_query($conexion, "INSERT INTO carrito (id_juego, cantidad) VALUES ($id, 1)");
+                consulta($conexion, "INSERT INTO carrito (id_juego, cantidad) VALUES (?, 1)", "i", [$id]);
                 $_SESSION['flash'] = $juego['nombre'] . " añadido al carrito.";
             }
         }
@@ -44,15 +46,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 2. RESTAR una pieza
     if (isset($_POST['restar'])) {
         $id = (int)$_POST['restar'];
-        $res = mysqli_query($conexion, "SELECT id, cantidad FROM carrito WHERE id_juego = $id LIMIT 1");
+        $stmt = consulta($conexion, "SELECT id, cantidad FROM carrito WHERE id_juego = ? LIMIT 1", "i", [$id]);
+        $res = $stmt ? mysqli_stmt_get_result($stmt) : false;
         $fila = $res ? mysqli_fetch_assoc($res) : null;
 
         if ($fila) {
             if ((int)$fila['cantidad'] <= 1) {
-                mysqli_query($conexion, "DELETE FROM carrito WHERE id = " . (int)$fila['id']);
+                consulta($conexion, "DELETE FROM carrito WHERE id = ?", "i", [(int)$fila['id']]);
             } else {
                 $nueva = (int)$fila['cantidad'] - 1;
-                mysqli_query($conexion, "UPDATE carrito SET cantidad = $nueva WHERE id = " . (int)$fila['id']);
+                consulta($conexion, "UPDATE carrito SET cantidad = ? WHERE id = ?", "ii", [$nueva, (int)$fila['id']]);
             }
         }
 
@@ -63,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 3. ELIMINAR un juego completo
     if (isset($_POST['eliminar'])) {
         $id = (int)$_POST['eliminar'];
-        mysqli_query($conexion, "DELETE FROM carrito WHERE id_juego = $id");
+        consulta($conexion, "DELETE FROM carrito WHERE id_juego = ?", "i", [$id]);
         header("Location: carrito.php");
         exit;
     }

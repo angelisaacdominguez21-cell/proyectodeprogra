@@ -7,30 +7,23 @@ include "conexion.php";
 $categoria = isset($_GET['categoria']) ? trim($_GET['categoria']) : 'inicio';
 
 $tituloPagina = "Catálogo";
-$sql = "";
+$juegos = [];
 
 if ($categoria === 'inicio') {
     $tituloPagina = "Todos los juegos";
-    $sql = "SELECT * FROM juegos ORDER BY nombre ASC";
+    $juegos = filas(consulta($conexion, "SELECT * FROM juegos ORDER BY nombre ASC"));
 } elseif ($categoria === 'top') {
     $tituloPagina = "Top juegos · los más caros";
-    $sql = "SELECT * FROM juegos ORDER BY precio DESC";
+    $juegos = filas(consulta($conexion, "SELECT * FROM juegos ORDER BY precio DESC"));
 } elseif ($categoria === 'descargas') {
     $tituloPagina = "Más vendidos";
-    $sql = "SELECT j.*, (SELECT COALESCE(SUM(d.cantidad),0) FROM detalle_ventas d WHERE d.juego_id = j.id) AS vendidos
-            FROM juegos j ORDER BY vendidos DESC, j.id DESC";
+    $juegos = filas(consulta($conexion,
+        "SELECT j.*, (SELECT COALESCE(SUM(d.cantidad),0) FROM detalle_ventas d WHERE d.juego_id = j.id) AS vendidos
+         FROM juegos j ORDER BY vendidos DESC, j.id DESC"));
 } else {
-    $categoriaEsc = limpiar($conexion, $categoria);
     $tituloPagina = "Juegos de " . $categoria;
-    $sql = "SELECT * FROM juegos WHERE categoria = '$categoriaEsc' ORDER BY nombre ASC";
-}
-
-$resultado = mysqli_query($conexion, $sql);
-$juegos = [];
-if ($resultado) {
-    while ($fila = mysqli_fetch_assoc($resultado)) {
-        $juegos[] = $fila;
-    }
+    $juegos = filas(consulta($conexion,
+        "SELECT * FROM juegos WHERE categoria = ? ORDER BY nombre ASC", "s", [$categoria]));
 }
 
 $categorias = mysqli_query($conexion, "SELECT DISTINCT categoria FROM juegos ORDER BY categoria");

@@ -42,6 +42,8 @@ if (isset($_POST['guardar_producto'])) {
         $error = "El stock no puede ser negativo.";
     } elseif ($id === 0 && empty($_FILES['imagen']['name']) && $imagen === '') {
         $error = "Sube una imagen para el producto nuevo.";
+    } elseif (count(filas(consulta($conexion, "SELECT id FROM categorias WHERE nombre = ? LIMIT 1", "s", [$categoria]))) === 0) {
+        $error = "Elige una categoría registrada en el apartado Categorías.";
     }
 
     // Subir imagen nueva (si eligieron una)
@@ -67,24 +69,24 @@ if (isset($_POST['guardar_producto'])) {
     }
 
     if ($error === '') {
-        $nombreEsc    = mysqli_real_escape_string($conexion, $nombre);
-        $categoriaEsc = mysqli_real_escape_string($conexion, $categoria);
-        $imagenEsc    = mysqli_real_escape_string($conexion, $imagen);
-
         if ($id === 0) {
-            mysqli_query($conexion,
-                "INSERT INTO juegos (nombre, categoria, precio, stock, imagen)
-                 VALUES ('$nombreEsc', '$categoriaEsc', $precio, $stock, '$imagenEsc')");
+            $guardar = consulta($conexion,
+                "INSERT INTO juegos (nombre, categoria, precio, stock, imagen) VALUES (?, ?, ?, ?, ?)",
+                "ssdis", [$nombre, $categoria, $precio, $stock, $imagen]);
             $_SESSION['flash'] = "Producto creado.";
         } else {
-            mysqli_query($conexion,
-                "UPDATE juegos SET nombre = '$nombreEsc', categoria = '$categoriaEsc',
-                 precio = $precio, stock = $stock, imagen = '$imagenEsc' WHERE id = $id");
+            $guardar = consulta($conexion,
+                "UPDATE juegos SET nombre = ?, categoria = ?, precio = ?, stock = ?, imagen = ? WHERE id = ?",
+                "ssdisi", [$nombre, $categoria, $precio, $stock, $imagen, $id]);
             $_SESSION['flash'] = "Producto actualizado.";
         }
 
-        header("Location: admin.php?seccion=productos");
-        exit;
+        if ($guardar) {
+            header("Location: admin.php?seccion=productos");
+            exit;
+        }
+
+        $error = "No se pudo guardar el producto.";
     }
 }
 
@@ -93,11 +95,131 @@ if (isset($_POST['guardar_producto'])) {
 // ===============================================
 if (isset($_POST['borrar_producto'])) {
     $id = (int)$_POST['borrar_producto'];
-    mysqli_query($conexion, "DELETE FROM carrito WHERE id_juego = $id");
-    mysqli_query($conexion, "DELETE FROM juegos WHERE id = $id");
+    consulta($conexion, "DELETE FROM carrito WHERE id_juego = ?", "i", [$id]);
+    consulta($conexion, "DELETE FROM juegos WHERE id = ?", "i", [$id]);
     $_SESSION['flash'] = "Producto eliminado.";
     header("Location: admin.php?seccion=productos");
     exit;
+}
+
+// ===============================================
+// CATEGORIAS: crear o editar
+// ===============================================
+if (isset($_POST['guardar_categoria'])) {
+
+    $id     = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
+    $nombre = trim(isset($_POST['nombre']) ? $_POST['nombre'] : '');
+
+    if ($nombre === '') {
+        $error = "Escribe el nombre de la categoría.";
+    } elseif (count(filas(consulta($conexion,
+            "SELECT id FROM categorias WHERE nombre = ? AND id <> ? LIMIT 1", "si", [$nombre, $id]))) > 0) {
+        $error = "Esa categoría ya existe.";
+    } elseif ($id === 0) {
+        if (consulta($conexion, "INSERT INTO categorias (nombre) VALUES (?)", "s", [$nombre])) {
+            $_SESSION['flash'] = "Categoría creada.";
+            header("Location: admin.php?seccion=categorias");
+            exit;
+        }
+        $error = "No se pudo crear la categoría.";
+    } else {
+        $anterior = filas(consulta($conexion, "SELECT nombre FROM categorias WHERE id = ?", "i", [$id]));
+
+        if (count($anterior) === 0) {
+            $error = "La categoría no existe.";
+        } else {
+            $viejo = $anterior[0]['nombre'];
+
+            mysqli_begin_transaction($conexion);
+            $okCategoria = consulta($conexion, "UPDATE categorias SET nombre = ? WHERE id = ?", "si", [$nombre, $id]);
+            $okJuegos    = consulta($conexion, "UPDATE juegos SET categoria = ? WHERE categoria = ?", "ss", [$nombre, $viejo]);
+
+            if ($okCategoria && $okJuegos) {
+                mysqli_commit($conexion);
+                $_SESSION['flash'] = "Categoría actualizada.";
+                header("Location: admin.php?seccion=categorias");
+                exit;
+            }
+
+            mysqli_rollback($conexion);
+            $error = "No se pudo actualizar la categoría.";
+        }
+    }
+}
+
+// ===============================================
+// CATEGORIAS: borrar
+// ===============================================
+if (isset($_POST['borrar_categoria'])) {
+    $id = (int)$_POST['borrar_categoria'];
+    $categoria = filas(consulta($conexion, "SELECT nombre FROM categorias WHERE id = ?", "i", [$id]));
+
+    if (count($categoria) === 0) {
+        $error = "La categoría no existe.";
+    } else {
+        $nombre = $categoria[0]['nombre'];
+        $usos = filas(consulta($conexion, "SELECT COUNT(*) AS n FROM juegos WHERE categoria = ?", "s", [$nombre]));
+
+        if ((int)$usos[0]['n'] > 0) {
+            $error = "No puedes eliminar una categoría que todavía tiene productos.";
+        } else {
+            consulta($conexion, "DELETE FROM categorias WHERE id = ?", "i", [$id]);
+            $_SESSION['flash'] = "Categoría eliminada.";
+            header("Location: admin.php?seccion=categorias");
+            exit;
+        }
+    }
+}
+
+// ===============================================
+// USUARIOS: crear o editar
+// ===============================================
+if (isset($_POST['guardar_usuario'])) {
+
+    $id       = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
+    $usuario  = trim(isset($_POST['usuario']) ? $_POST['usuario'] : '');
+    $correo   = trim(isset($_POST['correo']) ? $_POST['correo'] : '');
+    $password = isset($_POST['password']) ? $_POST['password'] : '';
+
+    if ($usuario === '' || $correo === '') {
+        $error = "El nombre y el correo son obligatorios.";
+    } elseif (strlen($usuario) < 3) {
+        $error = "El nombre debe tener al menos 3 letras.";
+    } elseif (!filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+        $error = "Ingresa un correo electrónico válido.";
+    } elseif ($id === 0 && $password === '') {
+        $error = "Escribe una contraseña para el usuario nuevo.";
+    } elseif ($password !== '' && (strlen($password) < 8 || !preg_match('/[0-9]/', $password) || !preg_match('/[a-zA-Z]/', $password))) {
+        $error = "La contraseña debe tener al menos 8 caracteres, con letras y números.";
+    } elseif (count(filas(consulta($conexion,
+            "SELECT id FROM usuarios WHERE correo = ? AND id <> ? LIMIT 1", "si", [$correo, $id]))) > 0) {
+        $error = "Ese correo ya está registrado.";
+    } elseif ($id === 0) {
+        $cifrada = password_hash($password, PASSWORD_DEFAULT);
+        if (consulta($conexion, "INSERT INTO usuarios (usuario, correo, password) VALUES (?, ?, ?)",
+                "sss", [$usuario, $correo, $cifrada])) {
+            $_SESSION['flash'] = "Usuario creado.";
+            header("Location: admin.php?seccion=usuarios");
+            exit;
+        }
+        $error = "No se pudo crear el usuario.";
+    } else {
+        if ($password !== '') {
+            $cifrada = password_hash($password, PASSWORD_DEFAULT);
+            $guardar = consulta($conexion, "UPDATE usuarios SET usuario = ?, correo = ?, password = ? WHERE id = ?",
+                "sssi", [$usuario, $correo, $cifrada, $id]);
+        } else {
+            $guardar = consulta($conexion, "UPDATE usuarios SET usuario = ?, correo = ? WHERE id = ?",
+                "ssi", [$usuario, $correo, $id]);
+        }
+
+        if ($guardar) {
+            $_SESSION['flash'] = "Usuario actualizado.";
+            header("Location: admin.php?seccion=usuarios");
+            exit;
+        }
+        $error = "No se pudo actualizar el usuario.";
+    }
 }
 
 // ===============================================
@@ -109,7 +231,7 @@ if (isset($_POST['borrar_usuario'])) {
     if ($id === (int)(isset($_SESSION['id']) ? $_SESSION['id'] : 0)) {
         $error = "No puedes eliminar tu propia cuenta desde aquí.";
     } else {
-        mysqli_query($conexion, "DELETE FROM usuarios WHERE id = $id");
+        consulta($conexion, "DELETE FROM usuarios WHERE id = ?", "i", [$id]);
         $_SESSION['flash'] = "Usuario eliminado.";
         header("Location: admin.php?seccion=usuarios");
         exit;
@@ -130,8 +252,22 @@ $stockTotal    = (int)valor($conexion, "SELECT COALESCE(SUM(stock),0) AS n FROM 
 $editar = null;
 if ($seccion === 'productos' && isset($_GET['editar'])) {
     $idEditar = (int)$_GET['editar'];
-    $resEditar = mysqli_query($conexion, "SELECT * FROM juegos WHERE id = $idEditar");
-    $editar = $resEditar ? mysqli_fetch_assoc($resEditar) : null;
+    $resultado = filas(consulta($conexion, "SELECT * FROM juegos WHERE id = ?", "i", [$idEditar]));
+    $editar = count($resultado) > 0 ? $resultado[0] : null;
+}
+
+$editarCategoria = null;
+if ($seccion === 'categorias' && isset($_GET['editar'])) {
+    $idEditar = (int)$_GET['editar'];
+    $resultado = filas(consulta($conexion, "SELECT * FROM categorias WHERE id = ?", "i", [$idEditar]));
+    $editarCategoria = count($resultado) > 0 ? $resultado[0] : null;
+}
+
+$editarUsuario = null;
+if ($seccion === 'usuarios' && isset($_GET['editar'])) {
+    $idEditar = (int)$_GET['editar'];
+    $resultado = filas(consulta($conexion, "SELECT * FROM usuarios WHERE id = ?", "i", [$idEditar]));
+    $editarUsuario = count($resultado) > 0 ? $resultado[0] : null;
 }
 
 $titulo = "Panel de administración · GameStore";
@@ -149,6 +285,7 @@ include "header.php";
 <div class="chips">
     <a class="chip <?php if ($seccion === 'inicio') echo 'is-active'; ?>" href="admin.php?seccion=inicio">Indicadores</a>
     <a class="chip <?php if ($seccion === 'productos') echo 'is-active'; ?>" href="admin.php?seccion=productos">Productos</a>
+    <a class="chip <?php if ($seccion === 'categorias') echo 'is-active'; ?>" href="admin.php?seccion=categorias">Categorías</a>
     <a class="chip <?php if ($seccion === 'usuarios') echo 'is-active'; ?>" href="admin.php?seccion=usuarios">Usuarios</a>
     <a class="chip <?php if ($seccion === 'pedidos') echo 'is-active'; ?>" href="admin.php?seccion=pedidos">Pedidos</a>
     <a class="chip" href="ventas.php">Reporte de ventas</a>
@@ -175,6 +312,7 @@ include "header.php";
         <span class="kicker">Accesos rápidos</span>
         <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.6rem">
             <a class="btn btn--sm" href="admin.php?seccion=productos">Gestionar productos</a>
+            <a class="btn btn--sm btn--ghost" href="admin.php?seccion=categorias">Gestionar categorías</a>
             <a class="btn btn--sm btn--ghost" href="admin.php?seccion=usuarios">Ver usuarios</a>
             <a class="btn btn--sm btn--ghost" href="admin.php?seccion=pedidos">Ver pedidos</a>
             <a class="btn btn--sm btn--ghost" href="ventas.php">Reporte de ventas</a>
@@ -200,14 +338,15 @@ include "header.php";
 
                 <div class="field">
                     <label for="categoria">Categoría</label>
-                    <input type="text" id="categoria" name="categoria" list="listaCategorias" value="<?php echo $editar ? h($editar['categoria']) : ''; ?>" required>
-                    <datalist id="listaCategorias">
+                    <select id="categoria" name="categoria" required>
+                        <option value="">Selecciona una categoría</option>
                         <?php
-                        $cats = mysqli_query($conexion, "SELECT DISTINCT categoria FROM juegos ORDER BY categoria");
-                        if ($cats) { while ($cat = mysqli_fetch_assoc($cats)) { ?>
-                            <option value="<?php echo h($cat['categoria']); ?>"></option>
-                        <?php } } ?>
-                    </datalist>
+                        $listaCategorias = filas(consulta($conexion, "SELECT nombre FROM categorias ORDER BY nombre"));
+                        foreach ($listaCategorias as $cat) { ?>
+                            <option value="<?php echo h($cat['nombre']); ?>" <?php if ($editar && $editar['categoria'] === $cat['nombre']) echo 'selected'; ?>><?php echo h($cat['nombre']); ?></option>
+                        <?php } ?>
+                    </select>
+                    <span class="hint">Si falta una categoría, créala en el apartado Categorías.</span>
                 </div>
 
                 <div class="field">
@@ -276,41 +415,144 @@ include "header.php";
 
     </div>
 
+<?php } elseif ($seccion === 'categorias') { ?>
+
+    <!-- ===== CATEGORIAS ===== -->
+    <div class="grid-2">
+
+        <div class="panel">
+            <h2 style="font-size:1.2rem;margin-bottom:1rem"><?php echo $editarCategoria ? 'Editar categoría' : 'Nueva categoría'; ?></h2>
+
+            <form method="POST" action="admin.php?seccion=categorias">
+                <input type="hidden" name="id" value="<?php echo $editarCategoria ? (int)$editarCategoria['id'] : 0; ?>">
+
+                <div class="field">
+                    <label for="nombre_categoria">Nombre</label>
+                    <input type="text" id="nombre_categoria" name="nombre" maxlength="100" value="<?php echo $editarCategoria ? h($editarCategoria['nombre']) : ''; ?>" required>
+                    <span class="hint">Al renombrar una categoría también se actualizan sus productos.</span>
+                </div>
+
+                <button class="btn" type="submit" name="guardar_categoria" value="1"><?php echo $editarCategoria ? 'Guardar cambios' : 'Crear categoría'; ?></button>
+                <?php if ($editarCategoria) { ?>
+                    <a class="btn btn--ghost btn--sm" href="admin.php?seccion=categorias">Cancelar</a>
+                <?php } ?>
+            </form>
+        </div>
+
+        <div class="panel">
+            <h2 style="font-size:1.2rem;margin-bottom:1rem">Categorías registradas</h2>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr><th>ID</th><th>Categoría</th><th>Productos</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        <?php
+                        $categorias = mysqli_query($conexion,
+                            "SELECT c.*, (SELECT COUNT(*) FROM juegos j WHERE j.categoria = c.nombre) AS productos
+                             FROM categorias c ORDER BY c.nombre");
+                        if ($categorias && mysqli_num_rows($categorias) > 0) {
+                            while ($c = mysqli_fetch_assoc($categorias)) { ?>
+                                <tr>
+                                    <td><?php echo (int)$c['id']; ?></td>
+                                    <td><strong><?php echo h($c['nombre']); ?></strong></td>
+                                    <td><?php echo (int)$c['productos']; ?></td>
+                                    <td>
+                                        <div style="display:flex;gap:.4rem">
+                                            <a class="btn btn--sm btn--ghost" href="admin.php?seccion=categorias&editar=<?php echo (int)$c['id']; ?>">Editar</a>
+                                            <?php if ((int)$c['productos'] === 0) { ?>
+                                                <form method="POST" action="admin.php?seccion=categorias" onsubmit="return confirm('¿Eliminar esta categoría?');">
+                                                    <input type="hidden" name="borrar_categoria" value="<?php echo (int)$c['id']; ?>">
+                                                    <button class="btn btn--sm btn--pulse" type="submit">Borrar</button>
+                                                </form>
+                                            <?php } else { ?>
+                                                <span class="muted" style="font-size:.7rem;align-self:center">En uso</span>
+                                            <?php } ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php }
+                        } else { ?>
+                            <tr><td colspan="4" class="empty">Todavía no hay categorías.</td></tr>
+                        <?php } ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
 <?php } elseif ($seccion === 'usuarios') { ?>
 
     <!-- ===== USUARIOS ===== -->
-    <div class="panel">
-        <h2 style="font-size:1.2rem;margin-bottom:1rem">Usuarios registrados</h2>
-        <div class="table-wrap">
-            <table class="table">
-                <thead>
-                    <tr><th>ID</th><th>Usuario</th><th>Correo</th><th>Inicios de sesión</th><th>Registro</th><th></th></tr>
-                </thead>
-                <tbody>
-                    <?php
-                    $usuarios = mysqli_query($conexion, "SELECT * FROM usuarios ORDER BY id");
-                    if ($usuarios && mysqli_num_rows($usuarios) > 0) {
-                        while ($u = mysqli_fetch_assoc($usuarios)) { ?>
-                            <tr>
-                                <td><?php echo (int)$u['id']; ?></td>
-                                <td><strong><?php echo h($u['usuario']); ?></strong></td>
-                                <td><?php echo h($u['correo']); ?></td>
-                                <td><?php echo (int)$u['inicios_sesion']; ?></td>
-                                <td><?php echo h($u['fecha_registro']); ?></td>
-                                <td>
-                                    <form method="POST" action="admin.php?seccion=usuarios" onsubmit="return confirm('¿Eliminar este usuario?');">
-                                        <input type="hidden" name="borrar_usuario" value="<?php echo (int)$u['id']; ?>">
-                                        <button class="btn btn--sm btn--pulse" type="submit">Borrar</button>
-                                    </form>
-                                </td>
-                            </tr>
-                        <?php }
-                    } else { ?>
-                        <tr><td colspan="6" class="empty">Todavía no hay usuarios registrados.</td></tr>
-                    <?php } ?>
-                </tbody>
-            </table>
+    <div class="grid-2">
+
+        <div class="panel">
+            <h2 style="font-size:1.2rem;margin-bottom:1rem"><?php echo $editarUsuario ? 'Editar usuario' : 'Nuevo usuario'; ?></h2>
+
+            <form method="POST" action="admin.php?seccion=usuarios">
+                <input type="hidden" name="id" value="<?php echo $editarUsuario ? (int)$editarUsuario['id'] : 0; ?>">
+
+                <div class="field">
+                    <label for="usuario">Nombre de usuario</label>
+                    <input type="text" id="usuario" name="usuario" maxlength="100" value="<?php echo $editarUsuario ? h($editarUsuario['usuario']) : ''; ?>" required>
+                </div>
+
+                <div class="field">
+                    <label for="correo">Correo electrónico</label>
+                    <input type="email" id="correo" name="correo" maxlength="150" value="<?php echo $editarUsuario ? h($editarUsuario['correo']) : ''; ?>" required>
+                </div>
+
+                <div class="field">
+                    <label for="password">Contraseña <?php echo $editarUsuario ? '(opcional)' : ''; ?></label>
+                    <input type="password" id="password" name="password" minlength="8" <?php echo $editarUsuario ? '' : 'required'; ?>>
+                    <span class="hint">Mínimo 8 caracteres, con letras y números. <?php echo $editarUsuario ? 'Déjala vacía para conservar la actual.' : ''; ?></span>
+                </div>
+
+                <button class="btn" type="submit" name="guardar_usuario" value="1"><?php echo $editarUsuario ? 'Guardar cambios' : 'Crear usuario'; ?></button>
+                <?php if ($editarUsuario) { ?>
+                    <a class="btn btn--ghost btn--sm" href="admin.php?seccion=usuarios">Cancelar</a>
+                <?php } ?>
+            </form>
         </div>
+
+        <div class="panel">
+            <h2 style="font-size:1.2rem;margin-bottom:1rem">Usuarios registrados</h2>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr><th>ID</th><th>Usuario</th><th>Correo</th><th>Inicios de sesión</th><th>Registro</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        <?php
+                        $usuarios = mysqli_query($conexion, "SELECT * FROM usuarios ORDER BY id");
+                        if ($usuarios && mysqli_num_rows($usuarios) > 0) {
+                            while ($u = mysqli_fetch_assoc($usuarios)) { ?>
+                                <tr>
+                                    <td><?php echo (int)$u['id']; ?></td>
+                                    <td><strong><?php echo h($u['usuario']); ?></strong></td>
+                                    <td><?php echo h($u['correo']); ?></td>
+                                    <td><?php echo (int)$u['inicios_sesion']; ?></td>
+                                    <td><?php echo h($u['fecha_registro']); ?></td>
+                                    <td>
+                                        <div style="display:flex;gap:.4rem">
+                                            <a class="btn btn--sm btn--ghost" href="admin.php?seccion=usuarios&editar=<?php echo (int)$u['id']; ?>">Editar</a>
+                                            <form method="POST" action="admin.php?seccion=usuarios" onsubmit="return confirm('¿Eliminar este usuario?');">
+                                                <input type="hidden" name="borrar_usuario" value="<?php echo (int)$u['id']; ?>">
+                                                <button class="btn btn--sm btn--pulse" type="submit">Borrar</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php }
+                        } else { ?>
+                            <tr><td colspan="6" class="empty">Todavía no hay usuarios registrados.</td></tr>
+                        <?php } ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
     </div>
 
 <?php } elseif ($seccion === 'pedidos') { ?>
@@ -321,25 +563,28 @@ include "header.php";
         <div class="table-wrap">
             <table class="table">
                 <thead>
-                    <tr><th>Folio</th><th>Fecha</th><th>Piezas</th><th>Total</th><th></th></tr>
+                    <tr><th>Folio</th><th>Fecha</th><th>Cliente</th><th>Piezas</th><th>Total</th><th></th></tr>
                 </thead>
                 <tbody>
                     <?php
                     $pedidos = mysqli_query($conexion,
-                        "SELECT p.*, (SELECT COALESCE(SUM(cantidad),0) FROM detalle_ventas d WHERE d.venta_id = p.id) AS piezas
-                         FROM pedidos p ORDER BY p.id DESC LIMIT 100");
+                        "SELECT p.*, u.usuario AS cliente,
+                                (SELECT COALESCE(SUM(cantidad),0) FROM detalle_ventas d WHERE d.venta_id = p.id) AS piezas
+                         FROM pedidos p LEFT JOIN usuarios u ON u.id = p.usuario_id
+                         ORDER BY p.id DESC LIMIT 100");
                     if ($pedidos && mysqli_num_rows($pedidos) > 0) {
                         while ($p = mysqli_fetch_assoc($pedidos)) { ?>
                             <tr>
                                 <td>#<?php echo str_pad((string)$p['id'], 6, '0', STR_PAD_LEFT); ?></td>
                                 <td><?php echo h($p['fecha']); ?></td>
+                                <td><?php echo h($p['cliente'] !== null ? $p['cliente'] : 'Cliente eliminado'); ?></td>
                                 <td><?php echo (int)$p['piezas']; ?></td>
                                 <td class="price">$<?php echo number_format($p['total'], 2); ?></td>
                                 <td><a class="btn btn--sm btn--ghost" href="finalizar_compra.php?pedido=<?php echo (int)$p['id']; ?>">Ver comprobante</a></td>
                             </tr>
                         <?php }
                     } else { ?>
-                        <tr><td colspan="5" class="empty">Todavía no hay pedidos.</td></tr>
+                        <tr><td colspan="6" class="empty">Todavía no hay pedidos.</td></tr>
                     <?php } ?>
                 </tbody>
             </table>

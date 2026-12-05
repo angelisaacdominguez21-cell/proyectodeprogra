@@ -22,6 +22,7 @@ $flash = tomarFlash();
     <div class="hud__inner">
 
         <a class="brand" href="index.php">
+            <img class="brand__photo" src="../img/yo.jpg" alt="Angel Isaac Dominguez Espinoza">
             <span class="brand__mark">▚</span> GAMESTORE
         </a>
 

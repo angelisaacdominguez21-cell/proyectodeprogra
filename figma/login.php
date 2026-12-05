@@ -23,10 +23,9 @@ if (isset($_POST['ingresar'])) {
     } elseif (!filter_var($correo, FILTER_VALIDATE_EMAIL)) {
         $error = "Escribe un correo válido.";
     } else {
-        // El correo se escapa antes de meterlo en la consulta (sin consultas preparadas)
-        $correoSeguro = mysqli_real_escape_string($conexion, $correo);
-        $consulta = mysqli_query($conexion, "SELECT * FROM usuarios WHERE correo = '$correoSeguro' LIMIT 1");
-        $fila = $consulta ? mysqli_fetch_assoc($consulta) : null;
+        $stmt = consulta($conexion, "SELECT * FROM usuarios WHERE correo = ? LIMIT 1", "s", [$correo]);
+        $resultado = $stmt ? mysqli_stmt_get_result($stmt) : false;
+        $fila = $resultado ? mysqli_fetch_assoc($resultado) : null;
 
         if ($fila && password_verify($password, $fila['password'])) {
             session_regenerate_id(true);
@@ -36,7 +35,7 @@ if (isset($_POST['ingresar'])) {
             $_SESSION['correo']  = $fila['correo'];
 
             $idUsuario = (int)$fila['id'];
-            mysqli_query($conexion, "UPDATE usuarios SET inicios_sesion = inicios_sesion + 1 WHERE id = $idUsuario");
+            consulta($conexion, "UPDATE usuarios SET inicios_sesion = inicios_sesion + 1 WHERE id = ?", "i", [$idUsuario]);
 
             header("Location: index.php");
             exit;

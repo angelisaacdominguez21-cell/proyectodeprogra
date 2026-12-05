@@ -8,14 +8,18 @@ $categoriaTexto = isset($_GET['categoria']) ? trim($_GET['categoria']) : '';
 $precio = isset($_GET['precio']) ? $_GET['precio'] : '';
 $orden = isset($_GET['orden']) ? $_GET['orden'] : '';
 
-$busqueda = limpiar($conexion, $busquedaTexto);
-$categoria = limpiar($conexion, $categoriaTexto);
+$busqueda = trim($busquedaTexto);
+$categoria = trim($categoriaTexto);
 
-// La consulta se arma con los filtros elegidos (textos escapados)
-$sql = "SELECT * FROM juegos WHERE nombre LIKE '%$busqueda%'";
+// La consulta se arma con los filtros elegidos; los textos van como parámetros
+$sql = "SELECT * FROM juegos WHERE nombre LIKE ?";
+$tipos = "s";
+$valores = ["%" . $busqueda . "%"];
 
 if ($categoria !== '') {
-    $sql .= " AND categoria = '$categoria'";
+    $sql .= " AND categoria = ?";
+    $tipos .= "s";
+    $valores[] = $categoria;
 }
 
 if ($precio === 'menos500') {
@@ -36,13 +40,7 @@ if ($orden === 'menor') {
     $sql .= " ORDER BY nombre ASC";
 }
 
-$resultado = mysqli_query($conexion, $sql);
-$juegos = [];
-if ($resultado) {
-    while ($fila = mysqli_fetch_assoc($resultado)) {
-        $juegos[] = $fila;
-    }
-}
+$juegos = filas(consulta($conexion, $sql, $tipos, $valores));
 
 $categorias = mysqli_query($conexion, "SELECT DISTINCT categoria FROM juegos ORDER BY categoria");
 

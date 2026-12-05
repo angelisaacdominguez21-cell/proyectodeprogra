@@ -104,8 +104,27 @@ include "header.php";
 
     var prev = document.getElementById('heroPrev');
     var next = document.getElementById('heroNext');
-    if (prev) prev.addEventListener('click', function () { ir(actual - 1); });
-    if (next) next.addEventListener('click', function () { ir(actual + 1); });
+    var hero = document.querySelector('.hero');
+    var auto = null;
+    var intervalo = 6000;
+    var sinMovimiento = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // El carrusel avanza solo cada 6 segundos y se detiene al pasar el mouse
+    function detenerAuto() {
+        if (auto) {
+            clearInterval(auto);
+            auto = null;
+        }
+    }
+
+    function iniciarAuto() {
+        detenerAuto();
+        if (sinMovimiento || slides.length < 2) return;
+        auto = setInterval(function () { ir(actual + 1); }, intervalo);
+    }
+
+    if (prev) prev.addEventListener('click', function () { ir(actual - 1); iniciarAuto(); });
+    if (next) next.addEventListener('click', function () { ir(actual + 1); iniciarAuto(); });
 
     track.addEventListener('scroll', function () {
         var n = Math.round(track.scrollLeft / track.clientWidth);
@@ -114,6 +133,25 @@ include "header.php";
             pintarContador(n);
         }
     });
+
+    if (hero) {
+        hero.addEventListener('mouseenter', detenerAuto);
+        hero.addEventListener('mouseleave', iniciarAuto);
+        hero.addEventListener('focusin', detenerAuto);
+        hero.addEventListener('focusout', iniciarAuto);
+        hero.addEventListener('touchstart', detenerAuto, { passive: true });
+        hero.addEventListener('touchend', iniciarAuto);
+    }
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            detenerAuto();
+        } else {
+            iniciarAuto();
+        }
+    });
+
+    iniciarAuto();
 })();
 </script>
 

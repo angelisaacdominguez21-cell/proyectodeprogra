@@ -24,17 +24,16 @@ if (isset($_POST['guardar'])) {
         $error = "Las contraseñas no coinciden.";
     } else {
 
-        $correoSeguro = mysqli_real_escape_string($conexion, $correo);
-        $existe = mysqli_query($conexion, "SELECT id FROM usuarios WHERE correo = '$correoSeguro' LIMIT 1");
+        $stmt = consulta($conexion, "SELECT id FROM usuarios WHERE correo = ? LIMIT 1", "s", [$correo]);
+        $existe = $stmt ? mysqli_stmt_get_result($stmt) : false;
 
         if ($existe && mysqli_num_rows($existe) > 0) {
             $error = "Este correo ya está registrado.";
         } else {
-            $usuarioSeguro = mysqli_real_escape_string($conexion, $usuario);
-            $cifrada = mysqli_real_escape_string($conexion, password_hash($password, PASSWORD_DEFAULT));
-
-            $insert = mysqli_query($conexion,
-                "INSERT INTO usuarios (usuario, correo, password) VALUES ('$usuarioSeguro', '$correoSeguro', '$cifrada')");
+            $cifrada = password_hash($password, PASSWORD_DEFAULT);
+            $insert = consulta($conexion,
+                "INSERT INTO usuarios (usuario, correo, password) VALUES (?, ?, ?)",
+                "sss", [$usuario, $correo, $cifrada]);
 
             if ($insert) {
                 $mensaje = "Cuenta creada correctamente. Ya puedes iniciar sesión.";

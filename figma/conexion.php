@@ -33,12 +33,53 @@ mysqli_query($conexion, "SET time_zone = '-06:00'");
 $claveAdministrador = "GameStore-Admin-2026";
 
 // ===============================================
-// LIMPIAR UN TEXTO antes de meterlo en una consulta
-// Este proyecto NO usa consultas preparadas: los textos se escapan
-// con mysqli_real_escape_string y se imprimen con htmlspecialchars.
+// CONSULTAS PREPARADAS
+// Todas las consultas que reciben datos del usuario usan mysqli_prepare
+// para evitar inyeccion de SQL.
+// Uso:  $stmt = consulta($conexion, "SELECT * FROM juegos WHERE id = ?", "i", [$id]);
+//       $filas = filas($stmt);
 // ===============================================
+function consulta($conexion, $sql, $tipos = "", $valores = []) {
+    $stmt = mysqli_prepare($conexion, $sql);
+    if (!$stmt) {
+        return false;
+    }
+
+    if ($tipos !== "") {
+        $argumentos = [$tipos];
+        foreach ($valores as $i => $valor) {
+            $argumentos[] = &$valores[$i];
+        }
+        call_user_func_array([$stmt, 'bind_param'], $argumentos);
+    }
+
+    if (!mysqli_stmt_execute($stmt)) {
+        return false;
+    }
+
+    return $stmt;
+}
+
+// Regresa todas las filas de una consulta preparada ya ejecutada
+function filas($stmt) {
+    $lista = [];
+    if (!$stmt) {
+        return $lista;
+    }
+
+    $resultado = mysqli_stmt_get_result($stmt);
+    if ($resultado) {
+        while ($fila = mysqli_fetch_assoc($resultado)) {
+            $lista[] = $fila;
+        }
+    }
+
+    return $lista;
+}
+
+// Limpia un texto que se va a mostrar (no se usa para consultas)
 function limpiar($conexion, $texto) {
-    return mysqli_real_escape_string($conexion, trim((string)$texto));
+    return trim((string)$texto);
 }
 
 // Atajo para imprimir datos en el HTML sin romperlo

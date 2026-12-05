@@ -14,6 +14,7 @@
         <div class="footer__meta">
             <p><span>Nombre del creador:</span> Angel Isaac Dominguez Espinoza</p>
             <p><span>Calle:</span> Calle Geronimo Hernandez colonia Francisco villa</p>
+            <p><span>Número Telefónico:</span> 618 231 7060</p>
         </div>
 
         <div class="footer__links">

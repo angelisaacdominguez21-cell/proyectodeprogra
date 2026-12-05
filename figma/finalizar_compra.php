@@ -2,24 +2,31 @@
 session_start();
 include "conexion.php";
 
-// Para finalizar la compra hay que iniciar sesión
-if (!isset($_SESSION['id'])) {
+// Para finalizar la compra hay que iniciar sesión.
+// El administrador puede abrir un comprobante sin tener cuenta de comprador.
+$idUsuario = isset($_SESSION['id']) ? (int)$_SESSION['id'] : 0;
+$viendoPedido = isset($_GET['pedido']);
+
+if ($idUsuario === 0 && !(esAdmin() && $viendoPedido)) {
     $_SESSION['flash'] = "Inicia sesión para finalizar tu compra.";
     header("Location: login.php");
     exit;
 }
 
-$idUsuario = (int)$_SESSION['id'];
 $mensaje = "";
+$comprador = null;
 
 // Datos del comprador
-$resComprador = mysqli_query($conexion, "SELECT usuario, correo FROM usuarios WHERE id = $idUsuario");
-$comprador = $resComprador ? mysqli_fetch_assoc($resComprador) : null;
+if ($idUsuario > 0) {
+    $stmtComprador = consulta($conexion, "SELECT usuario, correo FROM usuarios WHERE id = ?", "i", [$idUsuario]);
+    $resComprador = $stmtComprador ? mysqli_stmt_get_result($stmtComprador) : false;
+    $comprador = $resComprador ? mysqli_fetch_assoc($resComprador) : null;
 
-if (!$comprador) {
-    session_destroy();
-    header("Location: login.php");
-    exit;
+    if (!$comprador) {
+        session_destroy();
+        header("Location: login.php");
+        exit;
+    }
 }
 
 // Productos del carrito (tabla carrito + juegos)
@@ -77,10 +84,11 @@ if (isset($_POST['confirmar'])) {
             $todoBien = true;
 
             // INSERT del pedido (la fecha la pone MySQL)
-            if (!mysqli_query($conexion, "INSERT INTO pedidos (total) VALUES ($total)")) {
+            $stmtPedido = consulta($conexion, "INSERT INTO pedidos (usuario_id, total) VALUES (?, ?)", "id", [$idUsuario, $total]);
+            if (!$stmtPedido) {
                 $todoBien = false;
             }
-            $idPedido = mysqli_insert_id($conexion);
+            $idPedido = (int)mysqli_insert_id($conexion);
 
             if ($idPedido <= 0) {
                 $todoBien = false;
@@ -89,20 +97,24 @@ if (isset($_POST['confirmar'])) {
             foreach ($items as $item) {
                 $idJuego  = (int)$item['id_juego'];
                 $cantidad = (int)$item['cantidad'];
-                $nombre   = mysqli_real_escape_string($conexion, $item['nombre']);
+                $nombre   = $item['nombre'];
                 $precio   = $item['precio'];
                 $subtotal = $item['subtotal'];
 
                 // Un renglón del detalle por cada juego
-                $insert = "INSERT INTO detalle_ventas (venta_id, juego_id, nombre_juego, cantidad, precio_unitario, subtotal)
-                           VALUES ($idPedido, $idJuego, '$nombre', $cantidad, $precio, $subtotal)";
-                if (!mysqli_query($conexion, $insert)) {
+                $stmtDetalle = consulta($conexion,
+                    "INSERT INTO detalle_ventas (venta_id, juego_id, nombre_juego, cantidad, precio_unitario, subtotal)
+                     VALUES (?, ?, ?, ?, ?, ?)",
+                    "iisidd", [$idPedido, $idJuego, $nombre, $cantidad, $precio, $subtotal]);
+                if (!$stmtDetalle) {
                     $todoBien = false;
                 }
 
                 // Bajar el inventario solo si todavía alcanza
-                mysqli_query($conexion, "UPDATE juegos SET stock = stock - $cantidad WHERE id = $idJuego AND stock >= $cantidad");
-                if (mysqli_affected_rows($conexion) !== 1) {
+                $stmtStock = consulta($conexion,
+                    "UPDATE juegos SET stock = stock - ? WHERE id = ? AND stock >= ?",
+                    "iii", [$cantidad, $idJuego, $cantidad]);
+                if (!$stmtStock || mysqli_stmt_affected_rows($stmtStock) !== 1) {
                     $todoBien = false;
                 }
             }
@@ -136,7 +148,11 @@ $detalle = null;
 if (isset($_GET['pedido'])) {
     $idPedido = (int)$_GET['pedido'];
 
-    $resPedido = mysqli_query($conexion, "SELECT * FROM pedidos WHERE id = $idPedido");
+    $stmtPedido = consulta($conexion,
+        "SELECT p.*, u.usuario AS cliente_usuario, u.correo AS cliente_correo
+         FROM pedidos p LEFT JOIN usuarios u ON u.id = p.usuario_id
+         WHERE p.id = ?", "i", [$idPedido]);
+    $resPedido = $stmtPedido ? mysqli_stmt_get_result($stmtPedido) : false;
     $pedido = $resPedido ? mysqli_fetch_assoc($resPedido) : null;
 
     $puedeVer = $pedido && (esAdmin() || (isset($_SESSION['pedidos']) && in_array($idPedido, $_SESSION['pedidos'], true)));
@@ -147,7 +163,11 @@ if (isset($_GET['pedido'])) {
         $pedido = null;
         $mensaje = "Ese pedido no pertenece a tu cuenta.";
     } else {
-        $detalle = mysqli_query($conexion, "SELECT * FROM detalle_ventas WHERE venta_id = $idPedido ORDER BY id");
+        $detalle = filas(consulta($conexion, "SELECT * FROM detalle_ventas WHERE venta_id = ? ORDER BY id", "i", [$idPedido]));
+
+        // Datos del comprador guardados en el pedido (o los de la sesión si ya no existe)
+        $clienteNombre = !empty($pedido['cliente_usuario']) ? $pedido['cliente_usuario'] : ($comprador ? $comprador['usuario'] : 'Cliente eliminado');
+        $clienteCorreo = !empty($pedido['cliente_correo']) ? $pedido['cliente_correo'] : ($comprador ? $comprador['correo'] : 'Sin correo');
     }
 }
 
@@ -181,8 +201,8 @@ include "header.php";
 
         <div class="comprobante__meta">
             <p><b>Fecha:</b> <?php echo date("d/m/Y H:i", strtotime($pedido['fecha'])); ?></p>
-            <p><b>Cliente:</b> <?php echo h($comprador['usuario']); ?></p>
-            <p><b>Correo:</b> <?php echo h($comprador['correo']); ?></p>
+            <p><b>Cliente:</b> <?php echo h($clienteNombre); ?></p>
+            <p><b>Correo:</b> <?php echo h($clienteCorreo); ?></p>
             <p><b>Método de pago:</b> Tarjeta simulada</p>
         </div>
 
@@ -197,14 +217,14 @@ include "header.php";
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if ($detalle) { while ($d = mysqli_fetch_assoc($detalle)) { ?>
+                    <?php foreach ($detalle as $d) { ?>
                         <tr>
                             <td><?php echo h($d['nombre_juego']); ?></td>
                             <td><?php echo (int)$d['cantidad']; ?></td>
                             <td>$<?php echo number_format($d['precio_unitario'], 2); ?></td>
                             <td>$<?php echo number_format($d['subtotal'], 2); ?></td>
                         </tr>
-                    <?php } } ?>
+                    <?php } ?>
                 </tbody>
             </table>
         </div>
@@ -219,6 +239,7 @@ include "header.php";
         <div class="comprobante__foot">
             GameStore · Angel Isaac Dominguez Espinoza<br>
             Calle Geronimo Hernandez colonia Francisco villa<br>
+            Número Telefónico: 618 231 7060<br>
             Comprobante generado el <?php echo date("d/m/Y H:i"); ?>
         </div>
 
