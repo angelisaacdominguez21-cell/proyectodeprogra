@@ -3,212 +3,124 @@ session_start();
 include "conexion.php";
 
 $error = "";
+$aviso = "";
 
+// Si viene de cerrar_sesion.php, se avisa y se muestra el renglón de administrador
+if (isset($_GET['salir'])) {
+    $aviso = "Sesión cerrada correctamente. Si eres administrador, usa el renglón de abajo.";
+}
+
+// ===============================================
+// INICIAR SESIÓN COMO COMPRADOR
+// ===============================================
 if (isset($_POST['ingresar'])) {
 
-    $correo   = trim($_POST['correo'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $correo   = trim(isset($_POST['correo']) ? $_POST['correo'] : '');
+    $password = isset($_POST['password']) ? $_POST['password'] : '';
 
-    // Validar los datos
-    if ($correo == '' || $password == '') {
+    if ($correo === '' || $password === '') {
         $error = "Completa todos los campos.";
     } elseif (!filter_var($correo, FILTER_VALIDATE_EMAIL)) {
         $error = "Escribe un correo válido.";
     } else {
-
-        // Buscar al usuario. Se escapa el correo antes de incluirlo en SQL.
-        // Nota: las consultas preparadas son más seguras; esta versión se deja sin ellas
-        // porque así se solicitó para el proyecto.
+        // El correo se escapa antes de meterlo en la consulta (sin consultas preparadas)
         $correoSeguro = mysqli_real_escape_string($conexion, $correo);
-        $consulta = mysqli_query($conexion,
-            "SELECT * FROM usuarios WHERE correo = '$correoSeguro' LIMIT 1");
-
+        $consulta = mysqli_query($conexion, "SELECT * FROM usuarios WHERE correo = '$correoSeguro' LIMIT 1");
         $fila = $consulta ? mysqli_fetch_assoc($consulta) : null;
 
-        // Comparar la contraseña cifrada con password_verify().
         if ($fila && password_verify($password, $fila['password'])) {
-
             session_regenerate_id(true);
-
-            $rol = isset($fila['rol']) ? $fila['rol'] : 'comprador';
 
             $_SESSION['id']      = (int)$fila['id'];
             $_SESSION['usuario'] = $fila['usuario'];
             $_SESSION['correo']  = $fila['correo'];
-            $_SESSION['rol']     = $rol;
 
-            // Contar los inicios de sesión. El ID se convierte a entero.
             $idUsuario = (int)$fila['id'];
-            mysqli_query($conexion,
-                "UPDATE usuarios
-                 SET inicios_sesion = inicios_sesion + 1
-                 WHERE id = $idUsuario");
+            mysqli_query($conexion, "UPDATE usuarios SET inicios_sesion = inicios_sesion + 1 WHERE id = $idUsuario");
 
-            // El administrador va a su panel; el comprador vuelve a la tienda.
-            if ($rol == 'administrador') {
-                header("Location: admin.php");
-            } else {
-                header("Location: index.php");
-            }
+            header("Location: index.php");
             exit;
-
         } else {
             $error = "Correo o contraseña incorrectos.";
         }
     }
 }
+
+// ===============================================
+// ACCESO DE ADMINISTRADOR (contraseña del panel)
+// ===============================================
+if (isset($_POST['admin_clave'])) {
+    $clave = isset($_POST['admin_clave']) ? $_POST['admin_clave'] : '';
+
+    if (hash_equals($claveAdministrador, $clave)) {
+        session_regenerate_id(true);
+        $_SESSION['admin'] = true;
+        header("Location: admin.php");
+        exit;
+    } else {
+        $error = "Contraseña de administrador incorrecta.";
+    }
+}
+
+$titulo = "Acceso · GameStore";
+include "header.php";
 ?>
-<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<title>Iniciar sesión - GameStore</title>
+<div class="auth">
 
-<style>
-* {
-    box-sizing: border-box;
-}
+    <div class="panel">
+        <span class="kicker">Acceso</span>
+        <h1>Entrar</h1>
+        <p class="sub">Usa tu cuenta para finalizar compras y guardar tus comprobantes.</p>
 
-body {
-    margin: 0;
-    font-family: Arial, sans-serif;
-    background: #081120;
-    color: white;
-    min-height: 100vh;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 20px;
-}
+        <?php if ($aviso !== "") { ?>
+            <div class="flash"><?php echo h($aviso); ?></div>
+        <?php } ?>
 
-.contenedor {
-    background: #10213a;
-    width: 100%;
-    max-width: 420px;
-    padding: 35px;
-    border-radius: 15px;
-    box-shadow: 0 5px 25px rgba(0,0,0,.4);
-}
+        <?php if ($error !== "") { ?>
+            <div class="flash flash--error"><?php echo h($error); ?></div>
+        <?php } ?>
 
-h1 {
-    text-align: center;
-    color: #38bdf8;
-}
+        <form method="POST" action="login.php">
+            <div class="field">
+                <label for="correo">Correo electrónico</label>
+                <input type="email" id="correo" name="correo" placeholder="tucorreo@ejemplo.com" required>
+            </div>
+            <div class="field">
+                <label for="password">Contraseña</label>
+                <input type="password" id="password" name="password" placeholder="Tu contraseña" required>
+            </div>
+            <button class="btn btn--block" type="submit" name="ingresar" value="1">Iniciar sesión</button>
+        </form>
 
-p {
-    text-align: center;
-    color: #cbd5e1;
-}
+        <p style="margin:1rem 0 0;font-size:.85rem">
+            <a href="registro.php">¿No tienes cuenta? Regístrate</a>
+        </p>
+    </div>
 
-label {
-    display: block;
-    margin-top: 18px;
-    margin-bottom: 7px;
-}
+    <!-- RENGLÓN DE CONTRASEÑA DE ADMINISTRADOR -->
+    <div class="terminal">
+        <div class="terminal__title">Admin Terminal</div>
 
-input {
-    width: 100%;
-    padding: 13px;
-    border: 1px solid #334b68;
-    border-radius: 7px;
-    background: #14243d;
-    color: white;
-    outline: none;
-}
-
-input:focus {
-    border-color: #38bdf8;
-}
-
-button {
-    width: 100%;
-    padding: 13px;
-    margin-top: 25px;
-    background: #0284c7;
-    color: white;
-    border: none;
-    border-radius: 7px;
-    font-size: 16px;
-    cursor: pointer;
-}
-
-button:hover {
-    background: #0369a1;
-}
-
-.registro {
-    display: block;
-    text-align: center;
-    margin-top: 20px;
-    color: #38bdf8;
-    text-decoration: none;
-}
-
-.registro:hover {
-    text-decoration: underline;
-}
-
-.error {
-    background: #7f1d1d;
-    color: white;
-    padding: 12px;
-    border-radius: 7px;
-    text-align: center;
-}
-</style>
-</head>
-
-<body>
-
-<div class="contenedor">
-
-    <h1>🎮 GameStore</h1>
-    <p>Inicia sesión en tu cuenta</p>
-
-    <?php if ($error != ""): ?>
-        <div class="error">
-            <?php echo htmlspecialchars($error); ?>
-        </div>
-    <?php endif; ?>
-
-    <form method="POST">
-
-        <label for="correo">Correo electrónico</label>
-        <input
-            type="email"
-            id="correo"
-            name="correo"
-            placeholder="Ingresa tu correo"
-            value="<?php echo htmlspecialchars($_POST['correo'] ?? ''); ?>"
-            required
-        >
-
-        <label for="password">Contraseña</label>
-        <input
-            type="password"
-            id="password"
-            name="password"
-            placeholder="Ingresa tu contraseña"
-            required
-        >
-
-        <button type="submit" name="ingresar">
-            Iniciar sesión
-        </button>
-
-    </form>
-
-    <a class="registro" href="registro.php">
-        ¿No tienes cuenta? Regístrate
-    </a>
-
-    <a class="registro" href="index.php">
-        Volver a la tienda
-    </a>
+        <?php if (isset($_GET['salir'])) { ?>
+            <p class="muted" style="font-size:.8rem;margin-bottom:.7rem">
+                Renglón de administrador · escribe la contraseña para abrir el panel.
+            </p>
+            <form method="POST" action="login.php">
+                <input type="password" name="admin_clave" placeholder="Contraseña de administrador" autocomplete="off" required>
+                <button type="submit">Entrar</button>
+            </form>
+        <?php } else { ?>
+            <details>
+                <summary>Acceso de administrador</summary>
+                <form method="POST" action="login.php">
+                    <input type="password" name="admin_clave" placeholder="Contraseña de administrador" autocomplete="off" required>
+                    <button type="submit">Entrar</button>
+                </form>
+            </details>
+        <?php } ?>
+    </div>
 
 </div>
 
-</body>
-</html>
+<?php include "footer.php"; ?>
