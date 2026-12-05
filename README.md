@@ -50,6 +50,12 @@ ejemplo. Se puede importar desde phpMyAdmin o con la consola de MySQL.
 
 Las imágenes de los juegos viven en `img/` y las páginas las piden con `../img/...`.
 
+## Publicar en internet (hosting PHP gratis)
+
+La guía paso a paso está en [`DESPLIEGUE.md`](DESPLIEGUE.md): crear el sitio en
+InfinityFree, subir `index.php`, `figma/` e `img/`, importar `sql/gamestore_hosting.sql`
+y llenar los cuatro datos del hosting en `figma/conexion.php`.
+
 ## Consultas preparadas
 
 Las consultas que reciben datos del usuario usan `mysqli_prepare` y `bind_param` mediante

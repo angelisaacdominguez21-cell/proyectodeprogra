@@ -9,10 +9,27 @@
 // Si una consulta falla, mysqli_query regresa false y el codigo puede revisarlo
 mysqli_report(MYSQLI_REPORT_OFF);
 
-$dbHost = getenv('DB_HOST') !== false ? getenv('DB_HOST') : 'localhost';
-$dbUser = getenv('DB_USER') !== false ? getenv('DB_USER') : 'root';
-$dbPass = getenv('DB_PASSWORD') !== false ? getenv('DB_PASSWORD') : '';
-$dbName = getenv('DB_NAME') !== false ? getenv('DB_NAME') : 'gamestore';
+// ===============================================
+// DATOS DEL HOSTING (para publicar la pagina en internet)
+// Llena estos cuatro datos con los que te da el panel del hosting gratuito.
+// Si los dejas vacios, se usan las variables de entorno o los valores de XAMPP.
+// Ejemplo con InfinityFree:
+//   servidor = sql104.infinityfree.com
+//   usuario  = if0_12345678
+//   password = la contraseña que elegiste al crear la base
+//   base     = if0_12345678_gamestore
+// ===============================================
+$datosHosting = [
+    'servidor' => '',
+    'usuario'  => '',
+    'password' => '',
+    'base'     => '',
+];
+
+$dbHost = $datosHosting['servidor'] !== '' ? $datosHosting['servidor'] : (getenv('DB_HOST') !== false ? getenv('DB_HOST') : 'localhost');
+$dbUser = $datosHosting['usuario'] !== '' ? $datosHosting['usuario'] : (getenv('DB_USER') !== false ? getenv('DB_USER') : 'root');
+$dbPass = $datosHosting['password'] !== '' ? $datosHosting['password'] : (getenv('DB_PASSWORD') !== false ? getenv('DB_PASSWORD') : '');
+$dbName = $datosHosting['base'] !== '' ? $datosHosting['base'] : (getenv('DB_NAME') !== false ? getenv('DB_NAME') : 'gamestore');
 
 $conexion = mysqli_connect($dbHost, $dbUser, $dbPass, $dbName);
 
